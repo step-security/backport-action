@@ -11,6 +11,7 @@ import { CherryPickResult, GitApi, GitRefNotFoundError } from "./git.js";
 import {
   CommentContext,
   formatInitialComment,
+  formatNoCommitsComment,
   formatNoTargetsComment,
   formatRunComment,
 } from "./comments.js";
@@ -207,12 +208,20 @@ export class Backport {
         if (isSummary) {
           await updateSummary(formatRunComment([], [], commentCtx, message));
         } else {
-          this.github.createComment({
-            owner: workflowOwner,
-            repo: workflowRepo,
-            issue_number: pull_number,
-            body: message,
-          });
+          try {
+            await this.github.createComment({
+              owner: workflowOwner,
+              repo: workflowRepo,
+              issue_number: pull_number,
+              body: message,
+            });
+          } catch (error) {
+            // A failed comment must not change the job's status (ADR-0004).
+            console.error(
+              "Failed to create comment on original pull request:",
+              error,
+            );
+          }
         }
         return;
       }
@@ -250,12 +259,20 @@ export class Backport {
               formatRunComment([], target_branches, commentCtx, error.message),
             );
           } else {
-            this.github.createComment({
-              owner: workflowOwner,
-              repo: workflowRepo,
-              issue_number: pull_number,
-              body: error.message,
-            });
+            try {
+              await this.github.createComment({
+                owner: workflowOwner,
+                repo: workflowRepo,
+                issue_number: pull_number,
+                body: error.message,
+              });
+            } catch (commentError) {
+              // A failed comment must not change the job's status (ADR-0004).
+              console.error(
+                "Failed to create comment on original pull request:",
+                commentError,
+              );
+            }
           }
           return;
         }
@@ -265,6 +282,32 @@ export class Backport {
           );
         }
         throw error;
+      }
+
+      if (commitShasToCherryPick.length === 0) {
+        const reason =
+          "This pull request contains only merge commits, and `merge_commits: skip` excludes them.";
+        const message = `Nothing to backport. ${reason}`;
+        console.log(message);
+        if (isSummary) {
+          await updateSummary(formatNoCommitsComment(commentCtx, reason));
+        } else {
+          try {
+            await this.github.createComment({
+              owner: workflowOwner,
+              repo: workflowRepo,
+              issue_number: pull_number,
+              body: message,
+            });
+          } catch (error) {
+            console.error(
+              "Failed to create comment on original pull request:",
+              error,
+            );
+          }
+        }
+        this.createOutput(new Map<string, boolean>(), []);
+        return;
       }
 
       let labelsToCopy: string[] = [];
@@ -489,6 +532,7 @@ export class Backport {
 
       console.info(`Create PR for ${branchname}`);
       const { title, body } = this.composePRContent(targetBranch, mainpr);
+      const draft = cherryPickResult.status === "conflicts";
       let new_pr_response: CreatePullRequestResponse;
       try {
         new_pr_response = await this.github.createPR({
@@ -499,7 +543,7 @@ export class Backport {
           head: branchname,
           base: targetBranch,
           maintainer_can_modify: true,
-          draft: cherryPickResult.status === "conflicts",
+          draft,
         });
       } catch (error) {
         if (!(error instanceof RequestError)) throw error;
@@ -535,7 +579,7 @@ export class Backport {
       await postCreatePR(
         this.github,
         this.config,
-        new_pr.number,
+        new_pr,
         mainpr,
         context.labelsToCopy,
         { owner: targetOwner, repo: targetRepo },
@@ -570,15 +614,7 @@ export class Backport {
   }
 
   /**
-   * Posts the per-target comments matching the existing legacy behavior:
-   *   - failed: post the failure message on the source PR
-   *   - success / success_with_conflicts: post the success message on the
-   *     source PR; for conflicts, also post the recovery instructions on
-   *     the new backport PR
-   *   - skipped: no comment (matches the previous `continue` behavior)
-   *
-   * Phase 8c will replace this with the progressive summary comment flow
-   * when `comment_style: summary` is enabled.
+   * Posts per-target comments in legacy mode. Skipped target branches are silent.
    */
   private async handleTargetResultLegacy(
     result: TargetResult,
