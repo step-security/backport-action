@@ -19,6 +19,22 @@ export function requestError(
   });
 }
 
+/**
+ * Mirrors `GraphqlResponseError` from `@octokit/graphql`, which `GithubApi`
+ * throws when GitHub rejects a GraphQL request. Like the real one, it is not a
+ * `RequestError`. Defined here because `@octokit/graphql` is only a transitive
+ * dependency.
+ */
+class GraphqlResponseError extends Error {
+  override name = "GraphqlResponseError";
+
+  constructor(responseError: string) {
+    super(
+      `Request failed due to following response errors:\n - ${responseError}`,
+    );
+  }
+}
+
 function makePullRequest(overrides?: Partial<PullRequest>): PullRequest {
   return {
     number: 42,
@@ -26,7 +42,10 @@ function makePullRequest(overrides?: Partial<PullRequest>): PullRequest {
     body: "Test body",
     merge_commit_sha: "abc123",
     head: { ref: "feature-branch", sha: "abc123" },
-    base: { sha: "def456" },
+    base: {
+      sha: "def456",
+      repo: { name: "backport-action", owner: { login: "step-security" } },
+    },
     user: { login: "author" },
     labels: [{ name: "backport main" }],
     requested_reviewers: [],
@@ -49,7 +68,7 @@ export interface FakeSourcePr {
   merged_by?: { login: string } | null;
   requested_reviewers?: { login: string }[] | null;
   head?: { ref: string; sha: string };
-  base?: { sha: string };
+  base?: PullRequest["base"];
   commitShas?: string[];
   mergeCommitSha?: string;
 }
@@ -192,7 +211,7 @@ export class FakeGithub implements GithubApi {
     }
     const number = this._nextPrNumber++;
     this.createdPRs.push({ ...pr, number });
-    return { status: 201 as const, data: { number } };
+    return { status: 201 as const, data: { number, draft: pr.draft } };
   }
 
   async labelPR(pr: number, labels: string[], _repo: Repo) {
@@ -249,6 +268,9 @@ export class FakeGithub implements GithubApi {
   ) {
     if (this._failures.has("enableAutoMerge"))
       throw this._failures.get("enableAutoMerge")!;
+    if (this.createdPRs.find((created) => created.number === pr)?.draft) {
+      throw new GraphqlResponseError("Pull request Pull request is a draft");
+    }
     this.autoMergeByPR.set(pr, mergeMethod);
     return { status: 200 as const };
   }

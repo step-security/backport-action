@@ -213,6 +213,158 @@ describe("Backport.run() orchestration", () => {
   });
 
   describe("cherry-pick", () => {
+    for (const conflictResolution of [
+      "fail",
+      "draft_commit_conflicts",
+    ] as const) {
+      it(`excludes all merge commits without creating a backport (${conflictResolution})`, async () => {
+        const github = new FakeGithub({
+          sourcePr: {
+            labels: [{ name: "backport main" }, { name: "backport release" }],
+            commitShas: ["merge-sha"],
+          },
+          mergeStrategyResult: MergeStrategy.MERGECOMMIT,
+        });
+        const git = createMockGit({
+          findMergeCommits: vi.fn().mockResolvedValue(["merge-sha"]),
+        });
+        const config = makeConfig({
+          commits: {
+            cherry_picking: "auto",
+            cherry_picking_merge_mode: "default",
+            merge_commits: "skip",
+          },
+          experimental: { conflict_resolution: conflictResolution },
+        });
+        const log = vi.spyOn(console, "log").mockImplementation(() => {});
+        try {
+          await new Backport(github, config, git).run();
+          expect(log).toHaveBeenCalledWith(
+            "Nothing to backport. This pull request contains only merge commits, and `merge_commits: skip` excludes them.",
+          );
+        } finally {
+          log.mockRestore();
+        }
+
+        expect(git.checkout).not.toHaveBeenCalled();
+        expect(git.cherryPick).not.toHaveBeenCalled();
+        expect(git.push).not.toHaveBeenCalled();
+        expect(github.createdPRs).toHaveLength(0);
+        expect(github.comments).toHaveLength(1);
+        expect(github.comments[0]).toEqual(
+          expect.objectContaining({
+            issue_number: 42,
+            body: expect.stringContaining(
+              "This pull request contains only merge commits, and `merge_commits: skip` excludes them",
+            ),
+          }),
+        );
+        expect(core.setOutput).toHaveBeenCalledWith("was_successful", true);
+        expect(core.setOutput).toHaveBeenCalledWith(
+          "was_successful_by_target",
+          "",
+        );
+        expect(core.setOutput).toHaveBeenCalledWith("created_pull_numbers", "");
+      });
+    }
+
+    it("excludes all merge commits in the summary comment", async () => {
+      const github = new FakeGithub({
+        sourcePr: {
+          labels: [{ name: "backport main" }, { name: "backport release" }],
+          commitShas: ["merge-sha"],
+        },
+        mergeStrategyResult: MergeStrategy.MERGECOMMIT,
+      });
+      const git = createMockGit({
+        findMergeCommits: vi.fn().mockResolvedValue(["merge-sha"]),
+      });
+      const config = makeConfig({
+        commits: {
+          cherry_picking: "auto",
+          cherry_picking_merge_mode: "default",
+          merge_commits: "skip",
+        },
+        comment_style: "summary",
+      });
+      await new Backport(github, config, git).run();
+
+      const final = github.updatedComments.at(-1);
+      expect(final?.body).toContain(
+        "found nothing left to backport from this pull request",
+      );
+      expect(final?.body).toContain(
+        "This pull request contains only merge commits, and `merge_commits: skip` excludes them",
+      );
+      expect(final?.body).not.toContain("| Target |");
+      expect(final?.body).not.toContain(":hourglass: Pending");
+      expect(github.comments).toHaveLength(1);
+      expect(git.checkout).not.toHaveBeenCalled();
+      expect(github.createdPRs).toHaveLength(0);
+      expect(core.setOutput).toHaveBeenCalledWith("was_successful", true);
+      expect(core.setOutput).toHaveBeenCalledWith(
+        "was_successful_by_target",
+        "",
+      );
+      expect(core.setOutput).toHaveBeenCalledWith("created_pull_numbers", "");
+    });
+
+    it("continues when a non-merge commit remains", async () => {
+      const github = new FakeGithub({
+        sourcePr: { commitShas: ["merge-sha", "change-sha"] },
+        mergeStrategyResult: MergeStrategy.MERGECOMMIT,
+      });
+      const git = createMockGit({
+        findMergeCommits: vi.fn().mockResolvedValue(["merge-sha"]),
+      });
+      const config = makeConfig({
+        commits: {
+          cherry_picking: "auto",
+          cherry_picking_merge_mode: "default",
+          merge_commits: "skip",
+        },
+      });
+      await new Backport(github, config, git).run();
+
+      expect(git.cherryPick).toHaveBeenCalledWith(
+        ["change-sha"],
+        "fail",
+        "/tmp",
+        "default",
+      );
+      expect(github.createdPRs).toHaveLength(1);
+    });
+
+    it("keeps a failed legacy explanation comment from failing the run", async () => {
+      const github = new FakeGithub({
+        sourcePr: { commitShas: ["merge-sha"] },
+        mergeStrategyResult: MergeStrategy.MERGECOMMIT,
+      });
+      github.failOn("createComment", new Error("comment unavailable"));
+      const git = createMockGit({
+        findMergeCommits: vi.fn().mockResolvedValue(["merge-sha"]),
+      });
+      const config = makeConfig({
+        commits: {
+          cherry_picking: "auto",
+          cherry_picking_merge_mode: "default",
+          merge_commits: "skip",
+        },
+      });
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await new Backport(github, config, git).run();
+        expect(log).toHaveBeenCalledWith(
+          "Failed to create comment on original pull request:",
+          expect.objectContaining({ message: "comment unavailable" }),
+        );
+        expect(core.setOutput).toHaveBeenCalledWith("was_successful", true);
+        expect(core.setFailed).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+      }
+    });
+
     it("pull_request_head cherry-picking: uses PR commits, not merge commit", async () => {
       const github = new FakeGithub({
         sourcePr: {
@@ -470,6 +622,57 @@ describe("Backport.run() orchestration", () => {
         expect.objectContaining({ title: "[Backport main] Test PR" }),
       );
     });
+
+    it("repeated placeholders: replaces every occurrence", async () => {
+      const github = new FakeGithub();
+      const git = createMockGit();
+      const config = makeConfig({
+        pull: {
+          title: "${target_branch}: backport to ${target_branch}",
+          description: "Backport of #${pull_number} (see #${pull_number})",
+          branch_name:
+            "${target_branch}/backport-${pull_number}-to-${target_branch}",
+        },
+      });
+      const backport = new Backport(github, config, git);
+      await backport.run();
+
+      expect(github.createdPRs[0]).toEqual(
+        expect.objectContaining({
+          title: "main: backport to main",
+          body: "Backport of #42 (see #42)",
+          head: "main/backport-42-to-main",
+        }),
+      );
+    });
+
+    it("issue_refs placeholder: refers to the original pull request's repository", async () => {
+      const github = new FakeGithub({
+        sourcePr: {
+          body: "Fixes #1 and camunda/camunda#1, see step-security/backport-action#1",
+          base: {
+            sha: "def456",
+            repo: { name: "camunda", owner: { login: "camunda" } },
+          },
+        },
+      });
+      const git = createMockGit();
+      const config = makeConfig({
+        pull: {
+          title: "[Backport ${target_branch}] ${pull_title}",
+          description: "Refers to ${issue_refs}",
+          branch_name: "backport-${pull_number}-to-${target_branch}",
+        },
+      });
+      const backport = new Backport(github, config, git);
+      await backport.run();
+
+      expect(github.createdPRs[0]).toEqual(
+        expect.objectContaining({
+          body: "Refers to camunda/camunda#1 step-security/backport-action#1",
+        }),
+      );
+    });
   });
 
   describe("assignees", () => {
@@ -718,6 +921,29 @@ describe("Backport.run() orchestration", () => {
 
       expect(github.autoMergeByPR.get(100)).toBe("merge");
     });
+
+    it("auto-merge enabled: skips for backport PR with conflicts", async () => {
+      const github = new FakeGithub();
+      const git = createMockGit({
+        cherryPick: vi.fn().mockResolvedValue({
+          status: "conflicts",
+          uncommittedShas: ["abc123"],
+          skippedShas: [],
+        }),
+      });
+      const config = makeConfig({
+        auto_merge_enabled: true,
+        experimental: { conflict_resolution: "draft_commit_conflicts" },
+      });
+      const backport = new Backport(github, config, git);
+      await backport.run();
+
+      expect(github.createdPRs).toHaveLength(1);
+      const [draftPr] = github.createdPRs;
+      expect(draftPr.draft).toBe(true);
+      expect(github.autoMergeByPR.has(draftPr.number)).toBe(false);
+      expect(core.setOutput).toHaveBeenCalledWith("was_successful", true);
+    });
   });
 
   describe("outputs", () => {
@@ -799,6 +1025,51 @@ describe("Backport.run() orchestration", () => {
   });
 
   describe("comment_style: legacy (default)", () => {
+    it("unmerged pull request: failed error comment does not fail the job", async () => {
+      const github = new FakeGithub({ merged: false });
+      const error = new Error("comment creation failed");
+      github.failOn("createComment", error);
+      const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        const backport = new Backport(github, makeConfig(), createMockGit());
+        await backport.run();
+
+        expect(logError).toHaveBeenCalledWith(
+          "Failed to create comment on original pull request:",
+          error,
+        );
+        expect(core.setFailed).not.toHaveBeenCalled();
+        expect(github.createdPRs).toHaveLength(0);
+      } finally {
+        logError.mockRestore();
+      }
+    });
+
+    it("merge commits not allowed: failed error comment does not fail the job", async () => {
+      const github = new FakeGithub();
+      const error = new Error("comment creation failed");
+      github.failOn("createComment", error);
+      const git = createMockGit({
+        findMergeCommits: vi.fn().mockResolvedValue(["abc123"]),
+      });
+      const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      try {
+        const backport = new Backport(github, makeConfig(), git);
+        await backport.run();
+
+        expect(logError).toHaveBeenCalledWith(
+          "Failed to create comment on original pull request:",
+          error,
+        );
+        expect(core.setFailed).not.toHaveBeenCalled();
+        expect(github.createdPRs).toHaveLength(0);
+      } finally {
+        logError.mockRestore();
+      }
+    });
+
     it("single target: posts one comment and never updates", async () => {
       const github = new FakeGithub();
       const git = createMockGit();
