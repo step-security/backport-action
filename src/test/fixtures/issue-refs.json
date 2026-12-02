@@ -1,5 +1,5 @@
 {
-  "repository": "korthout/backport-action",
+  "repository": "step-security/backport-action",
   "cases": [
     {
       "name": "#N: separated by spaces, or preceded or followed by punctuation",
@@ -18,11 +18,11 @@
     },
     {
       "name": "leading zeros: in references and urls",
-      "markdown": "#0 #0706 camunda/camunda#01 https://github.com/korthout/backport-action/issues/0752",
+      "markdown": "#0 #0706 camunda/camunda#01 https://github.com/step-security/backport-action/issues/0752",
       "expected": [
         "#0706",
         "camunda/camunda#01",
-        "korthout/backport-action#752"
+        "step-security/backport-action#752"
       ]
     },
     {
@@ -32,17 +32,17 @@
     },
     {
       "name": "owner/repo#N: not glued to a word or a dot, and the repository needs an owner",
-      "markdown": "actions/checkout#1. x.camunda/camunda#1 v4.2/foo#3 a.b/c#2 backport-action#706 korthout/backport-action#752abc",
+      "markdown": "actions/checkout#1. x.camunda/camunda#1 v4.2/foo#3 a.b/c#2 backport-action#706 step-security/backport-action#752abc",
       "expected": ["actions/checkout#1"]
     },
     {
       "name": "owner/repo#N: not preceded by a slash",
-      "markdown": "a/b/c#2 docs/korthout/backport-action#706 /actions/checkout#1 actions/checkout#3",
+      "markdown": "a/b/c#2 docs/step-security/backport-action#706 /actions/checkout#1 actions/checkout#3",
       "expected": ["actions/checkout#3"]
     },
     {
       "name": "owner/repo#N: not at the end of a path, also one with a dot",
-      "markdown": "release/v4.2/foo#1 docs/v1.0/korthout/backport-action#706 actions/checkout#3",
+      "markdown": "release/v4.2/foo#1 docs/v1.0/step-security/backport-action#706 actions/checkout#3",
       "expected": ["actions/checkout#3"]
     },
     {
@@ -68,12 +68,12 @@
     },
     {
       "name": "url: to an issue or pull request, with or without scheme",
-      "markdown": "https://github.com/camunda/camunda/issues/1 github.com/actions/checkout/pull/1 https://github.com/korthout/backport-action/pull/749/ https://github.com/korthout/backport-action/issues/706#issuecomment-1",
+      "markdown": "https://github.com/camunda/camunda/issues/1 github.com/actions/checkout/pull/1 https://github.com/step-security/backport-action/pull/749/ https://github.com/step-security/backport-action/issues/706#issuecomment-1",
       "expected": [
         "camunda/camunda#1",
         "actions/checkout#1",
-        "korthout/backport-action#749",
-        "korthout/backport-action#706"
+        "step-security/backport-action#749",
+        "step-security/backport-action#706"
       ]
     },
     {
@@ -94,13 +94,13 @@
     },
     {
       "name": "same issue: written in full replaces a bare reference to the repository, in place",
-      "markdown": "Korthout/Backport-Action#1 #1 korthout/backport-action#1 #2 GH-3 korthout/backport-action#2 #4 https://github.com/Korthout/Backport-Action/pull/5 #5",
+      "markdown": "Step-Security/Backport-Action#1 #1 step-security/backport-action#1 #2 GH-3 step-security/backport-action#2 #4 https://github.com/Step-Security/Backport-Action/pull/5 #5",
       "expected": [
-        "Korthout/Backport-Action#1",
-        "korthout/backport-action#2",
+        "Step-Security/Backport-Action#1",
+        "step-security/backport-action#2",
         "GH-3",
         "#4",
-        "Korthout/Backport-Action#5"
+        "Step-Security/Backport-Action#5"
       ]
     },
     {
@@ -110,7 +110,7 @@
     },
     {
       "name": "url: other urls are plain links",
-      "markdown": "http://github.com/korthout/backport-action/issues/752 https://github.com/korthout/backport-action/pull/749/files https://example.com/#753",
+      "markdown": "http://github.com/step-security/backport-action/issues/752 https://github.com/step-security/backport-action/pull/749/files https://example.com/#753",
       "expected": []
     },
     {
@@ -305,13 +305,13 @@
     },
     {
       "name": "autolink: its url is visible",
-      "markdown": "<https://github.com/korthout/backport-action/issues/706>",
-      "expected": ["korthout/backport-action#706"]
+      "markdown": "<https://github.com/step-security/backport-action/issues/706>",
+      "expected": ["step-security/backport-action#706"]
     },
     {
       "name": "link: text and title are hidden, also of an image",
-      "markdown": "[#706](https://github.com/korthout/backport-action/issues/752) ![#753](x.png) [see #749](https://x 'title') [see #755]( https://x (t) ) #756",
-      "expected": ["korthout/backport-action#752", "#756"]
+      "markdown": "[#706](https://github.com/step-security/backport-action/issues/752) ![#753](x.png) [see #749](https://x 'title') [see #755]( https://x (t) ) #756",
+      "expected": ["step-security/backport-action#752", "#756"]
     },
     {
       "name": "link: a destination that starts with a quote isn't a title, so a space inside it means it's no link",

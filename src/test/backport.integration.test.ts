@@ -649,7 +649,7 @@ describe("Backport.run() orchestration", () => {
     it("issue_refs placeholder: refers to the original pull request's repository", async () => {
       const github = new FakeGithub({
         sourcePr: {
-          body: "Fixes #1 and camunda/camunda#1, see korthout/backport-action#1",
+          body: "Fixes #1 and camunda/camunda#1, see step-security/backport-action#1",
           base: {
             sha: "def456",
             repo: { name: "camunda", owner: { login: "camunda" } },
@@ -669,7 +669,7 @@ describe("Backport.run() orchestration", () => {
 
       expect(github.createdPRs[0]).toEqual(
         expect.objectContaining({
-          body: "Refers to camunda/camunda#1 korthout/backport-action#1",
+          body: "Refers to camunda/camunda#1 step-security/backport-action#1",
         }),
       );
     });
