@@ -44,7 +44,7 @@ function makePullRequest(overrides?: Partial<PullRequest>): PullRequest {
     head: { ref: "feature-branch", sha: "abc123" },
     base: {
       sha: "def456",
-      repo: { name: "backport-action", owner: { login: "korthout" } },
+      repo: { name: "backport-action", owner: { login: "step-security" } },
     },
     user: { login: "author" },
     labels: [{ name: "backport main" }],

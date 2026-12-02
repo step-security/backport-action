@@ -10,7 +10,7 @@ describe("compose body/title", () => {
     title: "some pr title",
     base: {
       sha: "def456",
-      repo: { name: "backport-action", owner: { login: "korthout" } },
+      repo: { name: "backport-action", owner: { login: "step-security" } },
     },
   };
   const target = "foo-target";
